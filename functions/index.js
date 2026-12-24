@@ -14,17 +14,8 @@ function validarChaveAcesso(chave) {
   return typeof chave === "string" && /^\d{44}$/.test(chave);
 }
 
-function extrairXmlDaResposta(corpo) {
-  if (typeof corpo === "string") return corpo;
-  if (corpo && typeof corpo === "object") {
-    const candidato = corpo.xml || corpo.dados || corpo.data || corpo.conteudo || corpo.resultado;
-    if (typeof candidato === "string") return candidato;
-  }
-  throw new HttpsError("internal", "Não encontrei o XML na resposta do provedor.");
-}
-
 async function buscarNotaNoProvedor(chaveAcesso, apiKey) {
-  const resposta = await fetch("https://fiscalapi.com.br/api/consultar-nfe-xml-sem-certificado", {
+  const resposta = await fetch("https://api.fiscalapi.com.br/api/consultar-nfe-xml-sem-certificado", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -34,17 +25,20 @@ async function buscarNotaNoProvedor(chaveAcesso, apiKey) {
   });
 
   if (!resposta.ok) {
+    throw new HttpsError("unavailable", `Provedor recusou a consulta (HTTP ${resposta.status}).`);
+  }
+
+  const corpo = await resposta.json();
+  const resultado = corpo.resultados && corpo.resultados[0];
+
+  if (!resultado || resultado.status !== "ok" || typeof resultado.xml !== "string") {
     throw new HttpsError(
-      "unavailable",
-      `Provedor recusou a consulta (HTTP ${resposta.status}). Chave pode não ter sido encontrada.`
+      "not-found",
+      (resultado && resultado.mensagem) || "Nota não encontrada para essa chave de acesso."
     );
   }
 
-  const contentType = resposta.headers.get("content-type") || "";
-  const corpo = contentType.includes("application/json") ? await resposta.json() : await resposta.text();
-  const xml = extrairXmlDaResposta(corpo);
-
-  return { chaveAcesso, ...interpretarXmlNFe(xml) };
+  return { chaveAcesso, ...interpretarXmlNFe(resultado.xml) };
 }
 
 exports.consultarNotaFiscal = onCall(
