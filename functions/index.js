@@ -1,36 +1,50 @@
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const { defineSecret } = require("firebase-functions/params");
+const { interpretarXmlNFe } = require("./xmlNfe");
 
-// Chave da API do provedor de consulta de NF-e (PlugNotas, Focus NFe, etc.).
-// Só é definida de verdade quando rodarmos:
+// Chave de teste (homologação) da FiscalAPI — dados fictícios, não gasta crédito.
+const CHAVE_HOMOLOGACAO = "35261199999999000191550010000000011000000014";
+
+// Chave da conta na FiscalAPI (fase de teste). Trocar de provedor depois
+// (ex: Meu Danfe em produção) é mexer só nesta função.
 //   firebase functions:secrets:set NFE_API_KEY
-// Até lá, a função abaixo responde com um erro claro em vez de travar.
 const NFE_API_KEY = defineSecret("NFE_API_KEY");
 
 function validarChaveAcesso(chave) {
   return typeof chave === "string" && /^\d{44}$/.test(chave);
 }
 
-// Isola a chamada ao provedor: trocar de API no futuro é mexer só aqui dentro.
-async function buscarNotaNoProvedor(chaveAcesso, apiKey) {
-  throw new HttpsError(
-    "failed-precondition",
-    "Provedor de consulta de NF-e ainda não configurado. Escolha a API (PlugNotas/Focus NFe/etc.) e configure o NFE_API_KEY."
-  );
+function extrairXmlDaResposta(corpo) {
+  if (typeof corpo === "string") return corpo;
+  if (corpo && typeof corpo === "object") {
+    const candidato = corpo.xml || corpo.dados || corpo.data || corpo.conteudo || corpo.resultado;
+    if (typeof candidato === "string") return candidato;
+  }
+  throw new HttpsError("internal", "Não encontrei o XML na resposta do provedor.");
+}
 
-  // Exemplo de como deve ficar quando tivermos o provedor escolhido:
-  // const resposta = await fetch("https://api-do-provedor/nfe/" + chaveAcesso, {
-  //   headers: { Authorization: "Bearer " + apiKey },
-  // });
-  // if (!resposta.ok) {
-  //   throw new HttpsError("unavailable", "Provedor recusou a consulta.");
-  // }
-  // const dados = await resposta.json();
-  // return {
-  //   chaveAcesso,
-  //   emitente: dados.emitente,
-  //   itens: dados.itens, // [{ descricao, quantidade, valorUnitario, codigoBarras }]
-  // };
+async function buscarNotaNoProvedor(chaveAcesso, apiKey) {
+  const resposta = await fetch("https://fiscalapi.com.br/api/consultar-nfe-xml-sem-certificado", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-API-Key": apiKey,
+    },
+    body: JSON.stringify({ chave: chaveAcesso }),
+  });
+
+  if (!resposta.ok) {
+    throw new HttpsError(
+      "unavailable",
+      `Provedor recusou a consulta (HTTP ${resposta.status}). Chave pode não ter sido encontrada.`
+    );
+  }
+
+  const contentType = resposta.headers.get("content-type") || "";
+  const corpo = contentType.includes("application/json") ? await resposta.json() : await resposta.text();
+  const xml = extrairXmlDaResposta(corpo);
+
+  return { chaveAcesso, ...interpretarXmlNFe(xml) };
 }
 
 exports.consultarNotaFiscal = onCall(
