@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "ai-color-palette",
+        "value": "*",
+        "files": [
+          "v2-css/admin.css"
+        ],
+        "createdAt": "2026-12-25T01:03:32.365Z",
+        "reason": "Paleta de gráficos validada (índigo+âmbar), colorblind-safe, documentada no CSS; não é cor de marca/UI"
+      }
+    ]
+  }
+}
