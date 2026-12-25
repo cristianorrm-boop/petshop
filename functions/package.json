@@ -2,7 +2,7 @@
   "name": "manejomix-functions",
   "description": "Backend da Manejo Mix (consulta de Nota Fiscal por chave de acesso)",
   "engines": {
-    "node": "20"
+    "node": "22"
   },
   "main": "index.js",
   "dependencies": {
