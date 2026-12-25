@@ -270,7 +270,7 @@ window.Admin.modulos.push((A) => {
   // ---------- estrutura da aba ----------
   A.telas.estoque = async () => {
     $("#tab-estoque").innerHTML = `
-      <div class="cab"><h1>Estoque</h1><button type="button" class="btn sec peq" id="btn-ler-nfe"><i class="fa-solid fa-qrcode"></i> Ler Nota Fiscal (teste)</button></div>
+      <div class="cab"><h1>Estoque</h1><button type="button" class="btn sec peq" id="btn-ler-nfe"><i class="fa-solid fa-qrcode"></i> Ler Nota Fiscal</button></div>
       <div class="seg est-sub" id="est-sub" role="tablist">${SUBS.map(([k, n, ic]) => `<button type="button" role="tab" data-sub="${k}" class="${k === sub ? "ativo" : ""}"><i class="fa-solid ${ic}"></i> ${n}</button>`).join("")}</div>
       <div id="est-corpo"></div>`;
     $("#est-sub").onclick = (e) => {

@@ -1,25 +1,75 @@
-// Leitor de Nota Fiscal (teste): reaproveita o leitor de câmera que já existe
+// Leitor de Nota Fiscal: reaproveita o leitor de câmera que já existe
 // (admin-camera.js, usado no PDV) pra ler o QR Code da nota, manda a chave de
-// acesso pra Cloud Function consultarNotaFiscal (functions/index.js) e mostra
-// os produtos encontrados no modal padrão. Ainda NÃO dá entrada no estoque
-// sozinho — é só pra validar a leitura de ponta a ponta antes de ligar nisso.
+// acesso pra Cloud Function consultarNotaFiscal (functions/index.js), mostra
+// os produtos encontrados e deixa escolher — produto a produto — se lança
+// entrada no estoque (reaproveitando DB.produtos.ajustarEstoque, a mesma
+// função usada na "Entrada de mercadoria" manual da aba Estoque).
 window.Admin.modulos.push((A) => {
-  const { abrirModal } = A;
+  const { abrirModal, toast, tentar } = A;
   const { esc, moeda } = DB;
   const REGIAO = "southamerica-east1";
 
-  const mostrarResultado = (d) => {
+  // opções do <select> de cada item: uma por produto simples, ou por variação
+  const opcoesProduto = (produtos) => produtos.flatMap((p) => {
+    if (Array.isArray(p.variantes) && p.variantes.length) {
+      return p.variantes.map((v) => ({ id: p.id, vid: v.id, label: `${p.nome} — ${v.nome}`, ean: v.codigo || "" }));
+    }
+    return [{ id: p.id, vid: "", label: p.nome, ean: p.codigo || "" }];
+  });
+
+  const acharCorrespondente = (opcoes, item) => {
+    const ean = String(item.ean || "").trim();
+    if (!ean || /^sem gtin$/i.test(ean)) return null;
+    return opcoes.find((o) => o.ean && o.ean.trim() === ean) || null;
+  };
+
+  const mostrarResultado = async (d) => {
     const itens = d.itens || [];
+    let opcoes = [];
+    try { opcoes = opcoesProduto(await DB.produtos.listar()); } catch { /* segue sem sugestão automática */ }
+
+    const selectProduto = (i, item) => {
+      const match = acharCorrespondente(opcoes, item);
+      return `<select name="produto_${i}">
+        <option value="">— não lançar no estoque —</option>
+        ${opcoes.map((o) => `<option value="${esc(o.id)}|${esc(o.vid)}" ${match && match.id === o.id && match.vid === o.vid ? "selected" : ""}>${esc(o.label)}</option>`).join("")}
+      </select>`;
+    };
+
     const corpo = `
       <div class="detalhe">
         <p><b>${esc(d.emitenteNome || "—")}</b> <small class="dica">CNPJ ${esc(d.emitenteCnpj || "—")}</small></p>
         <p class="dica">NF ${esc(d.numero || "—")} · série ${esc(d.serie || "—")} · ${esc(d.emissao || "")}</p>
       </div>
-      ${itens.length ? `<table class="tabela-cartoes"><thead><tr><th>Produto</th><th>Qtd</th><th>Valor unit.</th><th>Total</th></tr></thead><tbody>
-        ${itens.map((i) => `<tr><td>${esc(i.descricao || "")}</td><td>${i.quantidade ?? ""}</td><td>${moeda(i.valorUnitario || 0)}</td><td>${moeda(i.valorTotal || 0)}</td></tr>`).join("")}
-      </tbody></table>` : `<p class="vazio">Nenhum item encontrado nessa nota.</p>`}
-      <p class="dica">Teste: os produtos acima ainda não entram no estoque automaticamente.</p>`;
-    abrirModal("Nota fiscal lida", corpo, () => {}, { salvar: "Fechar", semCancelar: true, largo: true });
+      ${itens.length ? `<table class="tabela-cartoes"><thead><tr><th>Produto na nota</th><th>Qtd</th><th>Valor unit.</th><th>Lançar como</th></tr></thead><tbody>
+        ${itens.map((item, i) => `<tr>
+          <td data-label="Produto na nota">${esc(item.descricao || "")}${item.ean && !/^sem gtin$/i.test(item.ean) ? `<br><small class="dica">EAN ${esc(item.ean)}</small>` : ""}</td>
+          <td data-label="Qtd"><input type="number" name="qtd_${i}" value="${item.quantidade || 1}" min="0" step="0.01" style="width:70px" /></td>
+          <td data-label="Valor unit.">${moeda(item.valorUnitario || 0)}</td>
+          <td data-label="Lançar como">${selectProduto(i, item)}</td>
+        </tr>`).join("")}
+      </tbody></table>
+      <label class="check" style="margin-top:10px"><input type="checkbox" name="atualizarCusto" checked /> Atualizar o custo dos produtos com o valor desta nota</label>`
+        : `<p class="vazio">Nenhum item encontrado nessa nota.</p>`}`;
+
+    abrirModal("Nota fiscal lida", corpo, async (dados) => {
+      let lancados = 0, falhas = 0;
+      for (let i = 0; i < itens.length; i++) {
+        const valor = dados["produto_" + i];
+        if (!valor) continue; // "não lançar no estoque"
+        const [id, vid] = valor.split("|");
+        const qtd = parseFloat(dados["qtd_" + i]);
+        if (!(qtd > 0)) continue;
+        const item = itens[i];
+        const ok = await tentar(() => DB.produtos.ajustarEstoque(id, qtd, vid, {
+          motivo: "Compra / reposição", obs: `NF ${d.numero || "?"} — ${d.emitenteNome || "nota fiscal"}`,
+          tipo: "entrada", custoUnit: item.valorUnitario || null, atualizarCusto: dados.atualizarCusto === "on",
+        }));
+        if (ok) lancados++; else falhas++;
+      }
+      if (lancados) { toast(`${lancados} produto(s) lançado(s) no estoque${falhas ? `, ${falhas} falharam` : ""}`); A.telas.estoque && A.telas.estoque(); }
+      else if (!falhas) toast("Nenhum produto selecionado para lançar");
+    }, { salvar: itens.length ? "Lançar no estoque" : "Fechar", semCancelar: !itens.length, largo: true });
   };
 
   const aoLer = async (codigo) => {
@@ -37,6 +87,6 @@ window.Admin.modulos.push((A) => {
 
   document.addEventListener("click", (e) => {
     if (!e.target.closest("#btn-ler-nfe")) return;
-    A.scanner.abrir({ titulo: "Ler Nota Fiscal (teste)", aoLer });
+    A.scanner.abrir({ titulo: "Ler Nota Fiscal", aoLer });
   });
 });
