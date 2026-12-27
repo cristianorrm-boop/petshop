@@ -9,13 +9,14 @@ window.Admin.modulos.push((A) => {
   const { esc, moeda } = DB;
   const REGIAO = "southamerica-east1";
 
-  // opções do <select> de cada item: uma por produto simples, ou por variação
+  // opções do <select> de cada item: uma por produto simples, ou por variação.
+  // Ordenadas em ordem alfabética pra achar mais rápido numa lista grande.
   const opcoesProduto = (produtos) => produtos.flatMap((p) => {
     if (Array.isArray(p.variantes) && p.variantes.length) {
       return p.variantes.map((v) => ({ id: p.id, vid: v.id, label: `${p.nome} — ${v.nome}`, ean: v.codigo || "" }));
     }
     return [{ id: p.id, vid: "", label: p.nome, ean: p.codigo || "" }];
-  });
+  }).sort((a, b) => a.label.localeCompare(b.label, "pt-BR", { sensitivity: "base" }));
 
   const acharCorrespondente = (opcoes, item) => {
     const ean = String(item.ean || "").trim();
